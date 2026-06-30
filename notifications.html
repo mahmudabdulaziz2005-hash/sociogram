@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Notifikasi — Sociogram</title>
+<link rel="stylesheet" href="/css/style.css">
+<style>.layout{max-width:600px; padding:0;}</style>
+</head>
+<body>
+<header class="topbar">
+  <a href="/"><span class="icon-btn">←</span></a>
+  <span class="logo" style="font-size:20px;">Notifikasi</span>
+  <span style="width:36px;"></span>
+</header>
+
+<div class="layout" id="notifList"></div>
+
+<script>
+const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23262c33'/%3E%3C/svg%3E";
+function escapeHtml(str){ const d=document.createElement('div'); d.textContent=str||''; return d.innerHTML; }
+function fmtAvatar(p){ return p || DEFAULT_AVATAR; }
+
+function timeAgo(isoString) {
+  const diffMs = Date.now() - new Date(isoString + 'Z').getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return 'baru saja';
+  if (mins < 60) return `${mins} menit lalu`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} jam lalu`;
+  return `${Math.floor(hours / 24)} hari lalu`;
+}
+
+const typeText = {
+  like: 'menyukai postinganmu',
+  comment: 'mengomentari postinganmu',
+  follow: 'mulai mengikutimu'
+};
+
+async function checkAuth(){
+  const res = await fetch('/api/auth/me', { headers:{Accept:'application/json'} });
+  if(!res.ok){ window.location.href='/login.html'; return null; }
+  return (await res.json()).user;
+}
+
+async function loadNotifications(){
+  const res = await fetch('/api/notifications');
+  const data = await res.json();
+  const list = document.getElementById('notifList');
+
+  if(data.notifications.length === 0){
+    list.innerHTML = `<div class="empty-state"><div class="big">🔔</div><p>Belum ada notifikasi.</p></div>`;
+    return;
+  }
+
+  list.innerHTML = data.notifications.map(n => `
+    <div class="notif-row ${n.is_read ? '' : 'unread'}" ${n.post_id ? `onclick="window.location.href='/post.html?id=${n.post_id}'" style="cursor:pointer;"` : `onclick="window.location.href='/profile.html?u=${n.actor_username}'" style="cursor:pointer;"`}>
+      <img class="avatar" src="${fmtAvatar(n.actor_avatar)}">
+      <div class="notif-text">
+        <b>${escapeHtml(n.actor_username)}</b> ${typeText[n.type] || ''}
+        <div class="notif-time">${timeAgo(n.created_at)}</div>
+      </div>
+      ${n.post_image ? `<img class="notif-thumb" src="${n.post_image}">` : ''}
+    </div>
+  `).join('');
+
+  await fetch('/api/notifications/mark-read', { method:'POST' });
+}
+
+(async function init(){
+  const user = await checkAuth();
+  if(!user) return;
+  loadNotifications();
+})();
+</script>
+</body>
+</html>

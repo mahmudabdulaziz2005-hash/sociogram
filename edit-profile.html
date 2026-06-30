@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Edit Profil — Sociogram</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a href="/"><span class="icon-btn">←</span></a>
+  <span class="logo" style="font-size:20px;">Edit Profil</span>
+  <span></span>
+</header>
+
+<div class="auth-wrap" style="min-height:auto; padding-top:30px;">
+  <div class="auth-card" style="max-width:420px;">
+    <div class="error-box" id="errorBox"></div>
+    <div class="error-box" id="successBox" style="background:rgba(108,92,231,0.12); border-color:rgba(108,92,231,0.4); color:#b9aaff;"></div>
+
+    <form id="profileForm">
+      <div class="avatar-pick">
+        <img id="avatarPreview" src="">
+        <label for="avatarInput">Ganti foto profil</label>
+        <input type="file" id="avatarInput" name="avatar" accept="image/*" hidden>
+      </div>
+      <input class="field" type="text" name="fullname" id="fullnameInput" placeholder="Nama lengkap" required>
+      <textarea class="field" name="bio" id="bioInput" placeholder="Bio (maks 150 karakter)" maxlength="150"></textarea>
+      <button class="btn-primary" type="submit" id="saveBtn">Simpan Perubahan</button>
+    </form>
+
+    <hr style="border-color:var(--border); margin:22px 0;">
+
+    <form id="passwordForm">
+      <h3 style="font-size:14px; margin-bottom:12px; text-align:left;">Ganti Password</h3>
+      <input class="field" type="password" name="current_password" placeholder="Password saat ini" required>
+      <input class="field" type="password" name="new_password" placeholder="Password baru (min. 8 karakter)" required minlength="8">
+      <button class="btn-primary" type="submit" id="passBtn">Ganti Password</button>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23262c33'/%3E%3C/svg%3E";
+let currentUser = null;
+
+function fmtAvatar(p){ return p || DEFAULT_AVATAR; }
+
+let toastTimer;
+function toast(msg){
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=> el.classList.remove('show'), 1800);
+}
+
+async function checkAuth(){
+  const res = await fetch('/api/auth/me', { headers:{Accept:'application/json'} });
+  if(!res.ok){ window.location.href='/login.html'; return null; }
+  return (await res.json()).user;
+}
+
+const avatarInput = document.getElementById('avatarInput');
+const avatarPreview = document.getElementById('avatarPreview');
+avatarInput.addEventListener('change', () => {
+  const file = avatarInput.files[0];
+  if (file) avatarPreview.src = URL.createObjectURL(file);
+});
+
+document.getElementById('profileForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errorBox = document.getElementById('errorBox');
+  const successBox = document.getElementById('successBox');
+  errorBox.classList.remove('show'); successBox.classList.remove('show');
+  const btn = document.getElementById('saveBtn');
+  btn.disabled = true; btn.textContent = 'Menyimpan...';
+
+  try {
+    const formData = new FormData(e.target);
+    const res = await fetch('/api/users/me', { method:'PUT', body: formData });
+    const data = await res.json();
+    if(!res.ok) throw new Error(data.error || 'Gagal menyimpan.');
+    successBox.textContent = 'Profil berhasil diperbarui.';
+    successBox.classList.add('show');
+    toast('Tersimpan.');
+  } catch(err){
+    errorBox.textContent = err.message;
+    errorBox.classList.add('show');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Simpan Perubahan';
+  }
+});
+
+document.getElementById('passwordForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errorBox = document.getElementById('errorBox');
+  errorBox.classList.remove('show');
+  const btn = document.getElementById('passBtn');
+  btn.disabled = true; btn.textContent = 'Memproses...';
+
+  try {
+    const formData = new FormData(e.target);
+    const payload = Object.fromEntries(formData.entries());
+    const res = await fetch('/api/users/me/password', {
+      method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if(!res.ok) throw new Error(data.error || 'Gagal mengganti password.');
+    toast('Password berhasil diganti.');
+    e.target.reset();
+  } catch(err){
+    errorBox.textContent = err.message;
+    errorBox.classList.add('show');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Ganti Password';
+  }
+});
+
+(async function init(){
+  currentUser = await checkAuth();
+  if(!currentUser) return;
+  document.getElementById('fullnameInput').value = currentUser.fullname;
+  document.getElementById('bioInput').value = currentUser.bio || '';
+  avatarPreview.src = fmtAvatar(currentUser.avatar_path);
+})();
+</script>
+</body>
+</html>

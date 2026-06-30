@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Daftar — Sociogram</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <span class="logo">Sociogram</span>
+    <div class="auth-sub">Daftar untuk melihat foto dan video dari teman-temanmu.</div>
+
+    <div class="error-box" id="errorBox"></div>
+
+    <form id="registerForm">
+      <div class="avatar-pick">
+        <img id="avatarPreview" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23262c33'/%3E%3C/svg%3E">
+        <label for="avatarInput">Pilih foto profil (opsional)</label>
+        <input type="file" id="avatarInput" name="avatar" accept="image/*" hidden>
+      </div>
+      <input class="field" type="text" name="fullname" placeholder="Nama lengkap" required>
+      <input class="field" type="text" name="username" placeholder="Username (huruf kecil, tanpa spasi)" required pattern="[a-z0-9_.]{3,20}">
+      <input class="field" type="password" name="password" placeholder="Password (min. 8 karakter)" required minlength="8">
+      <button class="btn-primary" type="submit" id="submitBtn">Daftar</button>
+    </form>
+
+    <div class="auth-switch">Sudah punya akun? <a href="/login.html">Masuk</a></div>
+  </div>
+</div>
+
+<script>
+const form = document.getElementById('registerForm');
+const errorBox = document.getElementById('errorBox');
+const submitBtn = document.getElementById('submitBtn');
+const avatarInput = document.getElementById('avatarInput');
+const avatarPreview = document.getElementById('avatarPreview');
+
+avatarInput.addEventListener('change', () => {
+  const file = avatarInput.files[0];
+  if (file) avatarPreview.src = URL.createObjectURL(file);
+});
+
+function showError(msg){
+  errorBox.textContent = msg;
+  errorBox.classList.add('show');
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  errorBox.classList.remove('show');
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Memproses...';
+
+  try {
+    const formData = new FormData(form);
+    const res = await fetch('/api/auth/register', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gagal mendaftar.');
+    window.location.href = '/';
+  } catch (err) {
+    showError(err.message);
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Daftar';
+  }
+});
+</script>
+</body>
+</html>

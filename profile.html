@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Profil — Sociogram</title>
+<link rel="stylesheet" href="/css/style.css">
+<style>.layout{max-width:700px;}</style>
+</head>
+<body>
+<header class="topbar">
+  <a href="/"><span class="icon-btn">←</span></a>
+  <span class="logo" style="font-size:20px;" id="headerUsername">Profil</span>
+  <a href="/" class="icon-btn" style="display:flex;align-items:center;justify-content:center;">🏠</a>
+</header>
+
+<div class="layout" id="profileWrap"></div>
+
+<!-- Modal followers/following -->
+<div class="modal-overlay" id="listModal">
+  <div class="modal-card modal-list">
+    <div class="modal-list-head" id="listModalTitle">Pengikut</div>
+    <div id="listModalBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23262c33'/%3E%3C/svg%3E";
+const params = new URLSearchParams(window.location.search);
+const targetUsername = params.get('u');
+let currentUser = null;
+
+function escapeHtml(str){ const d=document.createElement('div'); d.textContent=str||''; return d.innerHTML; }
+function fmtAvatar(p){ return p || DEFAULT_AVATAR; }
+
+async function checkAuth(){
+  const res = await fetch('/api/auth/me', { headers:{Accept:'application/json'} });
+  if(!res.ok){ window.location.href='/login.html'; return null; }
+  return (await res.json()).user;
+}
+
+async function loadProfile(){
+  if(!targetUsername){
+    document.getElementById('profileWrap').innerHTML = '<div class="empty-state">Username tidak ditentukan.</div>';
+    return;
+  }
+  const res = await fetch(`/api/users/${targetUsername}`);
+  if(!res.ok){
+    document.getElementById('profileWrap').innerHTML = '<div class="empty-state"><div class="big">🚫</div><p>Pengguna tidak ditemukan.</p></div>';
+    return;
+  }
+  const { user, stats, is_following, posts } = await res.json();
+  document.getElementById('headerUsername').textContent = user.username;
+
+  document.getElementById('profileWrap').innerHTML = `
+    <div class="profile-header">
+      <img class="avatar" src="${fmtAvatar(user.avatar_path)}">
+      <div class="profile-info">
+        <div class="profile-top">
+          <span class="profile-username">${escapeHtml(user.username)}</span>
+          ${user.is_me
+            ? `<a href="/edit-profile.html" class="btn-follow following">Edit Profil</a>`
+            : `<button class="btn-follow ${is_following?'following':''}" id="followBtn">${is_following?'Mengikuti':'Ikuti'}</button>`}
+        </div>
+        <div class="profile-stats">
+          <span><b>${stats.posts}</b> postingan</span>
+          <span class="clickable" id="followersBtn" style="cursor:pointer;"><b>${stats.followers}</b> pengikut</span>
+          <span class="clickable" id="followingBtn" style="cursor:pointer;"><b>${stats.following}</b> mengikuti</span>
+        </div>
+        <div class="profile-fullname">${escapeHtml(user.fullname)}</div>
+        ${user.bio ? `<div class="profile-bio">${escapeHtml(user.bio)}</div>` : ''}
+      </div>
+    </div>
+
+    <div class="post-grid">
+      ${posts.length === 0
+        ? `<div style="grid-column:1/-1;" class="empty-state"><div class="big">📷</div><p>Belum ada postingan.</p></div>`
+        : posts.map(p => `
+          <div class="grid-cell" onclick="window.location.href='/post.html?id=${p.id}'">
+            <img src="${p.image_path}" loading="lazy">
+            <div class="grid-overlay">❤️ ${p.like_count} &nbsp; 💬 ${p.comment_count}</div>
+          </div>`).join('')}
+    </div>
+  `;
+
+  if (!user.is_me) {
+    document.getElementById('followBtn').onclick = async () => {
+      const r = await fetch(`/api/users/${user.username}/follow`, { method:'POST' });
+      if(!r.ok) return;
+      const data = await r.json();
+      loadProfile();
+    };
+  }
+
+  document.getElementById('followersBtn').onclick = () => openListModal('followers', user.username);
+  document.getElementById('followingBtn').onclick = () => openListModal('following', user.username);
+}
+
+async function openListModal(type, username){
+  const titleMap = { followers:'Pengikut', following:'Mengikuti' };
+  document.getElementById('listModalTitle').textContent = titleMap[type];
+  document.getElementById('listModalBody').innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-dim);">Memuat...</div>';
+  document.getElementById('listModal').classList.add('open');
+
+  const res = await fetch(`/api/users/${username}/${type}`);
+  const data = await res.json();
+  document.getElementById('listModalBody').innerHTML = data.users.length === 0
+    ? '<div style="padding:20px;text-align:center;color:var(--text-dim);">Belum ada.</div>'
+    : data.users.map(u => `
+      <div class="user-row" style="cursor:pointer;" onclick="window.location.href='/profile.html?u=${u.username}'">
+        <img class="avatar" src="${fmtAvatar(u.avatar_path)}">
+        <div class="meta">
+          <div class="un">${escapeHtml(u.username)}</div>
+          <div class="full">${escapeHtml(u.fullname)}</div>
+        </div>
+      </div>`).join('');
+}
+
+document.getElementById('listModal').addEventListener('click', e=>{
+  if(e.target.id === 'listModal') e.currentTarget.classList.remove('open');
+});
+
+(async function init(){
+  currentUser = await checkAuth();
+  if(!currentUser) return;
+  loadProfile();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pesan — Sociogram</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a href="/"><span class="icon-btn">←</span></a>
+  <span class="logo" style="font-size:20px;">Pesan</span>
+  <div class="searchbox" id="searchBox" style="width:160px;">
+    <span>🔍</span>
+    <input type="text" placeholder="Cari user..." id="searchInput" autocomplete="off">
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</header>
+
+<div class="msg-layout">
+  <div class="msg-sidebar" id="sidebar"></div>
+  <div class="msg-thread" id="threadPanel">
+    <div class="empty-state" style="margin:auto;"><div class="big">✉️</div><p>Pilih percakapan atau cari user untuk mulai mengobrol.</p></div>
+  </div>
+</div>
+
+<script>
+const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23262c33'/%3E%3C/svg%3E";
+function escapeHtml(str){ const d=document.createElement('div'); d.textContent=str||''; return d.innerHTML; }
+function fmtAvatar(p){ return p || DEFAULT_AVATAR; }
+
+let currentUser = null;
+let activeUsername = null;
+let pollTimer = null;
+
+async function checkAuth(){
+  const res = await fetch('/api/auth/me', { headers:{Accept:'application/json'} });
+  if(!res.ok){ window.location.href='/login.html'; return null; }
+  return (await res.json()).user;
+}
+
+async function loadConversations(){
+  const res = await fetch('/api/messages/conversations');
+  const data = await res.json();
+  const sidebar = document.getElementById('sidebar');
+
+  if(data.conversations.length === 0){
+    sidebar.innerHTML = `<div class="empty-state"><p>Belum ada percakapan. Cari user di atas untuk mulai chat.</p></div>`;
+    return;
+  }
+
+  sidebar.innerHTML = data.conversations.map(c => `
+    <div class="conv-row ${c.username===activeUsername?'active':''}" onclick="openThread('${c.username}')">
+      <img class="avatar" src="${fmtAvatar(c.avatar_path)}">
+      <div class="conv-meta">
+        <div class="un">${escapeHtml(c.username)}</div>
+        <div class="last">${escapeHtml(c.last_message || '')}</div>
+      </div>
+      ${c.unread_count > 0 ? `<div class="conv-unread">${c.unread_count}</div>` : ''}
+    </div>
+  `).join('');
+}
+
+async function openThread(username){
+  activeUsername = username;
+  const panel = document.getElementById('threadPanel');
+  panel.classList.add('open');
+
+  const res = await fetch(`/api/messages/with/${username}`);
+  if(!res.ok){ panel.innerHTML = '<div class="empty-state">User tidak ditemukan.</div>'; return; }
+  const { other, messages } = await res.json();
+
+  panel.innerHTML = `
+    <div class="thread-head">
+      <span class="icon-btn" style="display:none" id="backBtn">←</span>
+      <img class="avatar" src="${fmtAvatar(other.avatar_path)}">
+      <div>
+        <div style="font-weight:600; font-size:14px;">${escapeHtml(other.username)}</div>
+        <div style="font-size:12px; color:var(--text-dim);">${escapeHtml(other.fullname)}</div>
+      </div>
+    </div>
+    <div class="thread-body" id="threadBody"></div>
+    <div class="thread-input">
+      <input type="text" id="msgInput" placeholder="Tulis pesan...">
+      <button id="sendBtn">Kirim</button>
+    </div>
+  `;
+  renderMessages(messages);
+  document.getElementById('sendBtn').onclick = sendMessage;
+  document.getElementById('msgInput').onkeydown = (e) => { if(e.key === 'Enter') sendMessage(); };
+  document.getElementById('msgInput').focus();
+
+  loadConversations();
+  restartPolling();
+}
+
+function renderMessages(messages){
+  const body = document.getElementById('threadBody');
+  if(!body) return;
+  body.innerHTML = messages.map(m => `
+    <div class="bubble ${m.sender_id === currentUser.id ? 'mine' : 'theirs'}">${escapeHtml(m.text)}</div>
+  `).join('');
+  body.scrollTop = body.scrollHeight;
+}
+
+async function sendMessage(){
+  const input = document.getElementById('msgInput');
+  const text = input.value.trim();
+  if(!text || !activeUsername) return;
+  input.value = '';
+  const res = await fetch(`/api/messages/with/${activeUsername}`, {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})
+  });
+  if(res.ok){
+    const r2 = await fetch(`/api/messages/with/${activeUsername}`);
+    const data = await r2.json();
+    renderMessages(data.messages);
+  }
+}
+
+function restartPolling(){
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    if(!activeUsername) return;
+    const res = await fetch(`/api/messages/with/${activeUsername}`);
+    if(res.ok){
+      const data = await res.json();
+      renderMessages(data.messages);
+    }
+  }, 3000);
+}
+
+/* search to start new conversation */
+const searchInput = document.getElementById('searchInput');
+const searchResults = document.getElementById('searchResults');
+let searchTimer;
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = searchInput.value.trim();
+  if (!q) { searchResults.classList.remove('show'); return; }
+  searchTimer = setTimeout(async () => {
+    const res = await fetch(`/api/users/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    searchResults.innerHTML = data.users.length === 0
+      ? `<div class="search-row" style="color:var(--text-dim)">Tidak ada hasil.</div>`
+      : data.users.map(u => `
+        <div class="search-row" onclick="searchInput.value=''; searchResults.classList.remove('show'); openThread('${u.username}')">
+          <img class="avatar" src="${fmtAvatar(u.avatar_path)}">
+          <div style="font-size:13px;font-weight:600;">${escapeHtml(u.username)}</div>
+        </div>`).join('');
+    searchResults.classList.add('show');
+  }, 300);
+});
+document.addEventListener('click', (e) => {
+  if (!document.getElementById('searchBox').contains(e.target)) searchResults.classList.remove('show');
+});
+
+(async function init(){
+  currentUser = await checkAuth();
+  if(!currentUser) return;
+  loadConversations();
+  setInterval(loadConversations, 5000);
+})();
+</script>
+</body>
+</html>

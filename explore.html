@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Explore — Sociogram</title>
+<link rel="stylesheet" href="/css/style.css">
+<style>.layout{max-width:700px;}</style>
+</head>
+<body>
+<header class="topbar">
+  <a href="/"><span class="icon-btn">←</span></a>
+  <div class="searchbox" id="searchBox" style="width:60%;">
+    <span>🔍</span>
+    <input type="text" placeholder="Cari pengguna..." id="searchInput" autocomplete="off">
+    <div class="search-results" id="searchResults"></div>
+  </div>
+  <span style="width:36px;"></span>
+</header>
+
+<div class="layout">
+  <div class="post-grid" id="grid" style="margin-top:14px; border-top:none; padding-top:0;"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23262c33'/%3E%3C/svg%3E";
+function escapeHtml(str){ const d=document.createElement('div'); d.textContent=str||''; return d.innerHTML; }
+function fmtAvatar(p){ return p || DEFAULT_AVATAR; }
+
+async function checkAuth(){
+  const res = await fetch('/api/auth/me', { headers:{Accept:'application/json'} });
+  if(!res.ok){ window.location.href='/login.html'; return null; }
+  return (await res.json()).user;
+}
+
+async function loadGrid(){
+  const res = await fetch('/api/posts/explore/grid');
+  const data = await res.json();
+  const grid = document.getElementById('grid');
+  if(data.posts.length === 0){
+    grid.innerHTML = `<div style="grid-column:1/-1;" class="empty-state"><div class="big">🔎</div><p>Belum ada postingan untuk dijelajahi.</p></div>`;
+    return;
+  }
+  grid.innerHTML = data.posts.map(p => `
+    <div class="grid-cell" onclick="window.location.href='/post.html?id=${p.id}'">
+      <img src="${p.image_path}" loading="lazy">
+      <div class="grid-overlay">❤️ ${p.like_count} &nbsp; 💬 ${p.comment_count}</div>
+    </div>`).join('');
+}
+
+const searchInput = document.getElementById('searchInput');
+const searchResults = document.getElementById('searchResults');
+let searchTimer;
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = searchInput.value.trim();
+  if (!q) { searchResults.classList.remove('show'); return; }
+  searchTimer = setTimeout(async () => {
+    const res = await fetch(`/api/users/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    searchResults.innerHTML = data.users.length === 0
+      ? `<div class="search-row" style="color:var(--text-dim)">Tidak ada hasil.</div>`
+      : data.users.map(u => `
+        <div class="search-row" onclick="window.location.href='/profile.html?u=${u.username}'">
+          <img class="avatar" src="${fmtAvatar(u.avatar_path)}">
+          <div>
+            <div style="font-size:13px;font-weight:600;">${escapeHtml(u.username)}</div>
+            <div style="font-size:11px;color:var(--text-dim);">${escapeHtml(u.fullname)}</div>
+          </div>
+        </div>`).join('');
+    searchResults.classList.add('show');
+  }, 300);
+});
+document.addEventListener('click', (e) => {
+  if (!document.getElementById('searchBox').contains(e.target)) searchResults.classList.remove('show');
+});
+
+(async function init(){
+  const user = await checkAuth();
+  if(!user) return;
+  loadGrid();
+})();
+</script>
+</body>
+</html>

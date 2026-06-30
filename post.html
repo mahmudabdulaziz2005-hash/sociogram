@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Postingan — Sociogram</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a href="/" style="display:flex;align-items:center;gap:10px;">
+    <span class="icon-btn">←</span><span class="logo" style="font-size:20px;">Sociogram</span>
+  </a>
+</header>
+
+<div class="layout" id="postWrap"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23262c33'/%3E%3C/svg%3E";
+const params = new URLSearchParams(window.location.search);
+const postId = params.get('id');
+let currentUser = null;
+
+function escapeHtml(str){ const d=document.createElement('div'); d.textContent=str||''; return d.innerHTML; }
+function fmtAvatar(p){ return p || DEFAULT_AVATAR; }
+
+async function checkAuth(){
+  const res = await fetch('/api/auth/me', { headers:{Accept:'application/json'} });
+  if(!res.ok){ window.location.href='/login.html'; return null; }
+  return (await res.json()).user;
+}
+
+async function loadPost(){
+  const res = await fetch(`/api/posts/${postId}`, { headers:{Accept:'application/json'} });
+  if(!res.ok){ document.getElementById('postWrap').innerHTML = '<div class="empty-state">Post tidak ditemukan.</div>'; return; }
+  const { post, comments } = await res.json();
+
+  document.getElementById('postWrap').innerHTML = `
+    <article class="post">
+      <div class="post-head">
+        <div class="post-user">
+          <img class="avatar" src="${fmtAvatar(post.user.avatar_path)}">
+          <div class="post-user-meta">
+            <span class="post-username">${escapeHtml(post.user.username)}</span>
+            ${post.location?`<span class="post-location">${escapeHtml(post.location)}</span>`:''}
+          </div>
+        </div>
+      </div>
+      <div class="post-media"><img src="${post.image_path}"></div>
+      <div class="post-actions">
+        <div class="action-left">
+          <button class="action-btn ${post.liked_by_me?'liked':''}" id="like-btn">${post.liked_by_me?'❤️':'🤍'}</button>
+        </div>
+      </div>
+      <div class="post-likes" id="likeCount">${post.like_count.toLocaleString('id-ID')} suka</div>
+      ${post.caption?`<div class="post-caption"><span class="cap-username">${escapeHtml(post.user.username)}</span>${escapeHtml(post.caption)}</div>`:''}
+      <div style="padding:12px 14px; display:flex; flex-direction:column; gap:10px;" id="commentList">
+        ${comments.map(c=>`
+          <div style="display:flex; gap:10px;">
+            <img class="avatar" src="${fmtAvatar(c.avatar_path)}">
+            <div>
+              <span class="post-username" style="font-size:13px;">${escapeHtml(c.username)}</span>
+              <div style="font-size:13.5px;">${escapeHtml(c.text)}</div>
+            </div>
+          </div>`).join('') || '<span style="color:var(--text-dim); font-size:13px;">Belum ada komentar. Jadilah yang pertama berkomentar.</span>'}
+      </div>
+      <div class="add-comment">
+        <input type="text" id="commentInput" placeholder="Tambahkan komentar...">
+        <button class="post-btn active" id="sendBtn">Kirim</button>
+      </div>
+    </article>`;
+
+  document.getElementById('like-btn').onclick = async () => {
+    const r = await fetch(`/api/posts/${postId}/like`, { method:'POST' });
+    const data = await r.json();
+    document.getElementById('likeCount').textContent = `${data.like_count.toLocaleString('id-ID')} suka`;
+    document.getElementById('like-btn').textContent = data.liked ? '❤️':'🤍';
+    document.getElementById('like-btn').classList.toggle('liked', data.liked);
+  };
+
+  document.getElementById('sendBtn').onclick = async () => {
+    const input = document.getElementById('commentInput');
+    const text = input.value.trim();
+    if(!text) return;
+    const r = await fetch(`/api/posts/${postId}/comments`, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})
+    });
+    if(r.ok){ input.value=''; loadPost(); }
+  };
+}
+
+(async function init(){
+  currentUser = await checkAuth();
+  if(!currentUser) return;
+  loadPost();
+})();
+</script>
+</body>
+</html>
